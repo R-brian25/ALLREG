@@ -1,0 +1,166 @@
+%%HP: T(3)A(D)F(.);
+@ ============================================================
+@ ALLREG  -  Tabla de Todas las Regresiones Posibles
+@
+@ USO:
+@   Coloca en el stack, EN ESTE ORDEN (de abajo hacia arriba):
+@     4: n      numero de observaciones
+@     3: k      numero de variables X
+@     2: Y      VECTOR COLUMNA [[y1][y2]...[yn]]  (n x 1)
+@     1: X      MATRIZ n x k SIN columna de unos
+@
+@   Ejecuta ALLREG (EVAL).
+@
+@   Salida: lista de listas, cada una de la forma
+@     { p  SCR  SCE  sigma2  R2  R2adj  Cp }
+@   ordenada por p (de menor a mayor numero de parametros).
+@   Tambien se muestra en pantalla, modelo por modelo.
+@ ============================================================
+
+\<<
+  \-> n k Yv Xmat
+  \<<
+    @ ---------- BLOQUE 1-3: Ybar y SCT ----------
+    n 'n' STO
+    k 'k' STO
+    Yv 'Yv' STO
+    Xmat 'Xmat' STO
+
+    0
+    1 n FOR ii
+      Yv ii GET +
+    NEXT
+    n / 'Ybar' STO
+
+    0
+    1 n FOR ii
+      Yv ii GET Ybar - SQ +
+    NEXT
+    'SCT' STO
+
+    @ ---------- BLOQUE 4: lista de subconjuntos ----------
+    2 k ^ 'totmod' STO
+    { } 'listaSubconj' STO
+
+    1 totmod FOR i
+      { } 'vars' STO
+      1 k FOR j
+        i 1 - 2 j 1 - ^ / FLOOR 2 MOD
+        0 ==
+        IF
+        THEN
+          vars j + 'vars' STO
+        END
+      NEXT
+      listaSubconj vars 1 \->LIST + 'listaSubconj' STO
+    NEXT
+
+    @ ---------- BLOQUE 5: SCR,SCE para cada modelo ----------
+    { } 'tabla' STO
+
+    1 totmod FOR mi
+      listaSubconj mi GET 'varsAct' STO
+      varsAct SIZE 1 + 'p' STO
+
+      IF varsAct SIZE 0 ==
+      THEN
+        0 'SCRm' STO
+        SCT 'SCEm' STO
+      ELSE
+        @ --- Construir Xd: para cada fila, [1, X_j1, X_j2, ...] ---
+        1 n FOR fi
+          1
+          1 varsAct SIZE FOR vi
+            varsAct vi GET 'jj' STO
+            Xmat
+            fi jj 2 \->LIST
+            GET
+          NEXT
+        NEXT
+        n p 2 \->LIST \->ARRY 'Xd' STO
+
+        Xd TRN 'XdT' STO
+        XdT Xd * INV 'XtXi' STO
+        XtXi XdT * Yv * 'beta' STO
+        Xd beta * 'Yhat' STO
+        Yv Yhat - 'resid' STO
+        resid TRN resid * 'SCEmat' STO
+        SCEmat 1 1 2 \->LIST GET 'SCEm' STO
+        SCT SCEm - 'SCRm' STO
+      END
+
+      @ ---------- BLOQUE 6: sigma2, R2, R2adj ----------
+      SCEm n p - / 'sig2' STO
+      SCRm SCT / 'R2' STO
+      1 SCEm n p - / SCT n 1 - / / - 'R2adj' STO
+
+      @ Guardar fila SIN Cp todavia: {p SCR SCE sig2 R2 R2adj}
+      { } p + SCRm + SCEm + sig2 + R2 + R2adj + 'filaTmp' STO
+      tabla filaTmp 1 \->LIST + 'tabla' STO
+
+    NEXT
+
+    @ ---------- BLOQUE 7: Cp de Mallows ----------
+    @ sigma2 del modelo completo = ultima fila generada (todos los X)
+    tabla totmod GET 4 GET 'sig2comp' STO
+
+    { } 'tablaFinal' STO
+    1 totmod FOR fi
+      tabla fi GET 'fila' STO
+      fila 1 GET 'pfi' STO
+      fila 3 GET 'SCEfi' STO
+      SCEfi sig2comp / n - 2 pfi * + 'Cpfi' STO
+
+      { } fila 1 GET + fila 2 GET 4 RND + fila 3 GET 4 RND +
+      fila 4 GET 4 RND + fila 5 GET 4 RND + fila 6 GET 4 RND + Cpfi 4 RND +
+      'filaF' STO
+
+      tablaFinal filaF 1 \->LIST + 'tablaFinal' STO
+    NEXT
+
+    @ ---------- ORDENAR por p (burbuja simple) ----------
+    1 totmod 1 - FOR pass
+      1 totmod pass - FOR ii
+        tablaFinal ii GET 1 GET 'pa' STO
+        tablaFinal ii 1 + GET 1 GET 'pb' STO
+        IF pa pb >
+        THEN
+          tablaFinal ii GET 'tmpA' STO
+          tablaFinal ii 1 + GET 'tmpB' STO
+          tablaFinal ii tmpB PUT 'tablaFinal' STO
+          tablaFinal ii 1 + tmpA PUT 'tablaFinal' STO
+        END
+      NEXT
+    NEXT
+
+    @ ---------- MOSTRAR TABLA ----------
+    CLLCD
+    "p SCR SCE s2 R2 R2aj Cp" 1 DISP
+
+    1 totmod FOR fi
+      tablaFinal fi GET 'filaM' STO
+      ""
+      filaM 1 GET \->STR + " " +
+      filaM 2 GET 4 RND \->STR + " " +
+      filaM 3 GET 4 RND \->STR + " " +
+      filaM 4 GET 4 RND \->STR + " " +
+      filaM 5 GET 4 RND \->STR + " " +
+      filaM 6 GET 4 RND \->STR + " " +
+      filaM 7 GET 4 RND \->STR +
+      fi 1 + DISP
+    NEXT
+    -1 WAIT
+    DROP
+
+    @ ---------- Convertir tablaFinal a MATRIZ real (mejor VIEW) ----------
+    { } 'planaFinal' STO
+    1 totmod FOR fi
+      tablaFinal fi GET 'filaP' STO
+      planaFinal filaP + 'planaFinal' STO
+    NEXT
+    planaFinal OBJ\-> DROP
+    totmod 7 2 \->LIST \->ARRY 'matrizFinal' STO
+
+    matrizFinal
+  \>>
+\>>
